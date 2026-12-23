@@ -28,19 +28,24 @@ import 'leaflet/dist/leaflet.css'
 import 'leaflet.markercluster/dist/MarkerCluster.css'
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css'
 import 'leaflet.markercluster'
+// 图标改为本地打包（Vite 会内联成 data URL），不再依赖 unpkg CDN：
+// 地图页离线也能显示标记，同时 CSP 不必放行外部域名。
+import markerIcon from 'leaflet/dist/images/marker-icon.png'
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
+import markerShadow from 'leaflet/dist/images/marker-shadow.png'
 
 const mapContainer = ref(null)
 const photos = ref([])
 const loading = ref(true)
 
-// Leaflet 默认图标路径在打包后失效，这里改为显式 CDN 地址。
+// Leaflet 默认图标路径在打包后失效，这里改用本地打包的图标。
 // 该修正原先放在 main.js，导致每个页面都会因此引入整个 Leaflet（约 180KB）；
 // 只有地图页需要它，移到本组件后其余页面不再加载 Leaflet。
 delete L.Icon.Default.prototype._getIconUrl
 L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png'
+  iconRetinaUrl: markerIcon2x,
+  iconUrl: markerIcon,
+  shadowUrl: markerShadow
 })
 
 let map = null
