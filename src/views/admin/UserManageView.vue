@@ -19,6 +19,14 @@
             </span>
           </template>
         </el-table-column>
+        <el-table-column label="状态" width="110" align="center">
+          <template #default="{ row }">
+            <span class="status-badge" :class="row.enabled === false ? 'status-off' : 'status-on'">
+              {{ row.enabled === false ? '已停用' : '正常' }}
+            </span>
+            <span v-if="row.totpEnabled" class="cap-badge cap-upload totp-badge" title="已启用两步验证">2FA</span>
+          </template>
+        </el-table-column>
         <el-table-column label="能力" min-width="230" align="center">
           <template #default="{ row }">
             <span v-if="row.role === 'admin'" class="cap-badge cap-all">全部</span>
@@ -33,11 +41,18 @@
         <el-table-column label="创建时间" width="130" align="center">
           <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="220" align="center">
+        <el-table-column label="操作" width="320" align="center">
           <template #default="{ row }">
             <div class="row-actions">
               <button class="btn-sm btn-secondary" @click="openEdit(row)">编辑</button>
               <button class="btn-sm btn-secondary" @click="openPermissions(row)">权限</button>
+              <button
+                class="btn-sm btn-secondary"
+                :title="row.id === authStore.userInfo.id ? '不能停用当前登录账号' : ''"
+                :disabled="row.id === authStore.userInfo.id"
+                @click="toggleStatus(row)"
+              >{{ row.enabled === false ? '启用' : '停用' }}</button>
+              <button v-if="row.totpEnabled" class="btn-sm btn-secondary" @click="resetTotp(row)">重置2FA</button>
               <button v-if="row.role !== 'admin'" class="btn-sm btn-danger" @click="confirmDelete(row)">删除</button>
             </div>
           </template>
@@ -52,6 +67,10 @@
             <span :class="u.role === 'admin' ? 'role-admin' : u.role === 'viewer' ? 'role-viewer' : 'role-user'">
               {{ roleLabel(u.role) }}
             </span>
+            <span class="status-badge" :class="u.enabled === false ? 'status-off' : 'status-on'">
+              {{ u.enabled === false ? '已停用' : '正常' }}
+            </span>
+            <span v-if="u.totpEnabled" class="cap-badge cap-upload totp-badge">2FA</span>
           </div>
           <div class="user-card-meta">
             <span>{{ u.nickname || '未设置昵称' }}</span>
@@ -69,6 +88,10 @@
           <div class="user-card-actions">
             <button class="btn-sm btn-secondary" @click="openEdit(u)">编辑</button>
             <button class="btn-sm btn-secondary" @click="openPermissions(u)">权限</button>
+            <button class="btn-sm btn-secondary" :disabled="u.id === authStore.userInfo.id" @click="toggleStatus(u)">
+              {{ u.enabled === false ? '启用' : '停用' }}
+            </button>
+            <button v-if="u.totpEnabled" class="btn-sm btn-secondary" @click="resetTotp(u)">重置2FA</button>
             <button v-if="u.role !== 'admin'" class="btn-sm btn-danger" @click="confirmDelete(u)">删除</button>
           </div>
         </div>
@@ -258,7 +281,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
-import { getUsersApi, createUserApi, updateUserApi, deleteUserApi, getUserPermissionsApi, addUserPermissionApi, removeUserPermissionApi, getAuditLogsApi, getUserPreviewApi } from '../../api/user'
+import { getUsersApi, createUserApi, updateUserApi, deleteUserApi, setUserStatusApi, resetUserTotpApi, getUserPermissionsApi, addUserPermissionApi, removeUserPermissionApi, getAuditLogsApi, getUserPreviewApi } from '../../api/user'
 import { getAllPhotoListApi } from '../../api/photo'
 import { getCategoryListApi } from '../../api/category'
 import { getAdminTagListApi } from '../../api/admin-tag'
@@ -309,6 +332,8 @@ const ACTION_LABELS = {
   USER_CREATE: '创建账号',
   USER_UPDATE: '修改账号',
   USER_DELETE: '删除账号',
+  TOTP_ENABLE: '启用两步验证',
+  TOTP_DISABLE: '关闭两步验证',
   LOGIN_SUCCESS: '登录成功',
   LOGIN_FAIL: '登录失败'
 }
@@ -327,6 +352,60 @@ function permMeta(p) {
 async function loadUsers() {
   const res = await getUsersApi()
   if (res.code === 200) users.value = res.data || []
+}
+
+/** 启用 / 停用账号（停用会吊销其已签发令牌） */
+async function toggleStatus(row) {
+  const enabling = row.enabled === false
+  const action = enabling ? '启用' : '停用'
+  try {
+    await ElMessageBox.confirm(
+      enabling
+        ? `确定启用账号 ${row.username} 吗？启用后该账号可重新登录。`
+        : `确定停用账号 ${row.username} 吗？停用后无法登录，已登录的会话会立即失效。`,
+      `${action}账号`,
+      { confirmButtonText: action, cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  try {
+    const res = await setUserStatusApi(row.id, enabling)
+    if (res.code === 200) {
+      ElMessage.success(`已${action} ${row.username}`)
+      await loadUsers()
+      await loadAuditLogs()
+    } else {
+      ElMessage.error(res.message || `${action}失败`)
+    }
+  } catch (e) {
+    ElMessage.error(e.response?.data?.message || e.message || `${action}失败`)
+  }
+}
+
+/** 管理员重置某账号的两步验证 */
+async function resetTotp(row) {
+  try {
+    await ElMessageBox.confirm(
+      `确定重置 ${row.username} 的两步验证吗？将清除其验证器绑定，并吊销其已登录的会话；对方需重新设置两步验证。`,
+      '重置两步验证',
+      { confirmButtonText: '重置', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  try {
+    const res = await resetUserTotpApi(row.id)
+    if (res.code === 200) {
+      ElMessage.success('已重置两步验证')
+      await loadUsers()
+      await loadAuditLogs()
+    } else {
+      ElMessage.error(res.message || '重置失败')
+    }
+  } catch (e) {
+    ElMessage.error(e.response?.data?.message || e.message || '重置失败')
+  }
 }
 
 async function loadAuditLogs() {
@@ -805,6 +884,30 @@ onMounted(() => {
 .user-card-actions {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.status-on {
+  color: #2e7d32;
+  background: rgba(46, 125, 50, 0.12);
+}
+
+.status-off {
+  color: #c62828;
+  background: rgba(198, 40, 40, 0.12);
+}
+
+.totp-badge {
+  margin-left: 4px;
 }
 
 @media (max-width: 768px) {

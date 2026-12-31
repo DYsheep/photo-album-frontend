@@ -126,6 +126,13 @@ const router = createRouter({
           name: 'adminUsers',
           component: () => import('../views/admin/UserManageView.vue'),
           meta: { title: '用户管理', requiresAuth: true, requires: 'admin' }
+        },
+        {
+          path: 'security',
+          name: 'adminSecurity',
+          component: () => import('../views/admin/SecurityView.vue'),
+          // 账号安全：任何已登录用户都可以管理自己的两步验证
+          meta: { title: '账号安全', requiresAuth: true }
         }
       ]
     },

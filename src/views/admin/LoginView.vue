@@ -6,41 +6,64 @@
         <p>Photo Album Admin Panel</p>
       </div>
 
-      <form class="login-form" @submit.prevent="handleLogin">
-        <div class="form-item">
-          <label for="username">用户名</label>
-          <input
-            id="username"
-            v-model="form.username"
-            type="text"
-            placeholder="请输入用户名"
-            autocomplete="username"
-            :disabled="loading"
-          />
-        </div>
+      <form class="login-form" @submit.prevent="step === 'totp' ? handleTotp() : handleLogin()">
+        <template v-if="step === 'password'">
+          <div class="form-item">
+            <label for="username">用户名</label>
+            <input
+              id="username"
+              v-model="form.username"
+              type="text"
+              placeholder="请输入用户名"
+              autocomplete="username"
+              :disabled="loading"
+            />
+          </div>
 
-        <div class="form-item">
-          <label for="password">密码</label>
-          <input
-            id="password"
-            v-model="form.password"
-            type="password"
-            placeholder="请输入密码"
-            autocomplete="current-password"
-            :disabled="loading"
-            @keyup.enter="handleLogin"
-          />
-        </div>
+          <div class="form-item">
+            <label for="password">密码</label>
+            <input
+              id="password"
+              v-model="form.password"
+              type="password"
+              placeholder="请输入密码"
+              autocomplete="current-password"
+              :disabled="loading"
+              @keyup.enter="handleLogin"
+            />
+          </div>
+        </template>
+
+        <template v-else>
+          <p class="totp-tip">两步验证已开启，请输入身份验证器中的 6 位验证码。</p>
+          <div class="form-item">
+            <label for="totp-code">验证码</label>
+            <input
+              id="totp-code"
+              v-model="totpCode"
+              type="text"
+              inputmode="numeric"
+              maxlength="8"
+              placeholder="6 位数字"
+              autocomplete="one-time-code"
+              :disabled="loading"
+              @keyup.enter="handleTotp"
+            />
+          </div>
+        </template>
 
         <div class="form-item" v-if="errorMsg">
           <span class="error-msg">{{ errorMsg }}</span>
         </div>
 
         <button type="submit" class="login-btn" :disabled="loading">
-          {{ loading ? '登录中...' : '登 录' }}
+          {{ loading ? (step === 'totp' ? '验证中...' : '登录中...') : (step === 'totp' ? '验证并登录' : '登 录') }}
         </button>
 
-        <p class="login-hint">
+        <p class="login-hint" v-if="step === 'totp'">
+          <a href="#" class="link-back" @click.prevent="backToPassword">← 返回重新输入密码</a>
+        </p>
+        <p class="login-hint" v-else>
           请使用管理员账号登录
         </p>
       </form>
@@ -63,6 +86,10 @@ const form = reactive({
 })
 const loading = ref(false)
 const errorMsg = ref('')
+// 两步验证：password → totp
+const step = ref('password')
+const mfaToken = ref('')
+const totpCode = ref('')
 
 async function handleLogin() {
   if (!form.username || !form.password) {
@@ -75,11 +102,12 @@ async function handleLogin() {
 
   try {
     const res = await authStore.login(form)
-    if (res.code === 200) {
-      // 会话过期被踢回登录页时，登录后回到原来想去的页面（仅允许站内路径）
-      const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
-      const safe = redirect.startsWith('/') && !redirect.startsWith('//')
-      router.push(safe ? redirect : '/admin/dashboard')
+    if (res.code === 200 && res.mfaRequired) {
+      mfaToken.value = res.mfaToken
+      totpCode.value = ''
+      step.value = 'totp'
+    } else if (res.code === 200) {
+      goAfterLogin()
     } else {
       errorMsg.value = res.message || '登录失败'
     }
@@ -88,6 +116,42 @@ async function handleLogin() {
   } finally {
     loading.value = false
   }
+}
+
+function goAfterLogin() {
+  // 会话过期被踢回登录页时，登录后回到原来想去的页面（仅允许站内路径）
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+  const safe = redirect.startsWith('/') && !redirect.startsWith('//')
+  router.push(safe ? redirect : '/admin/dashboard')
+}
+
+async function handleTotp() {
+  const code = totpCode.value.replace(/\s+/g, '')
+  if (!/^\d{6}$/.test(code)) {
+    errorMsg.value = '请输入 6 位数字验证码'
+    return
+  }
+  loading.value = true
+  errorMsg.value = ''
+  try {
+    const res = await authStore.loginTotp(mfaToken.value, code)
+    if (res.code === 200) {
+      goAfterLogin()
+    } else {
+      errorMsg.value = res.message || '验证失败'
+    }
+  } catch (err) {
+    errorMsg.value = err.message || '网络异常，请稍后重试'
+  } finally {
+    loading.value = false
+  }
+}
+
+function backToPassword() {
+  step.value = 'password'
+  mfaToken.value = ''
+  totpCode.value = ''
+  errorMsg.value = ''
 }
 </script>
 
@@ -194,5 +258,17 @@ async function handleLogin() {
 
 .login-hint strong {
   color: var(--color-primary, #378ADD);
+}
+
+.totp-tip {
+  font-size: 13px;
+  color: var(--text-muted, #888);
+  margin-bottom: 16px;
+  line-height: 1.6;
+}
+
+.link-back {
+  color: var(--color-primary, #378ADD);
+  text-decoration: none;
 }
 </style>

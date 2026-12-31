@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { loginApi as adminLogin, logoutApi, getUserInfoApi } from '../api/auth'
+import { loginApi as adminLogin, loginTotpApi, logoutApi, getUserInfoApi } from '../api/auth'
 
 export const useAuthStore = defineStore('auth', () => {
   // 状态
@@ -34,7 +34,23 @@ export const useAuthStore = defineStore('auth', () => {
   /** 合集协作者：可进入合集管理页，但只能看到被指派负责的合集 */
   const isCollectionMember = computed(() => userInfo.value?.isCollectionMember === true)
 
-  /** 登录 */
+  /** 写入登录态（token + 用户信息） */
+  function applySession(data) {
+    const { token: realToken, userInfo: realUser } = data
+    token.value = realToken
+    userInfo.value = realUser
+    localStorage.setItem('admin_token', realToken)
+    localStorage.setItem('admin_user', JSON.stringify(realUser))
+    // 刚登录，视为已校验，避免紧接着的导航再打一次 /auth/userinfo
+    lastVerifiedAt = Date.now()
+  }
+
+  /**
+   * 登录
+   *
+   * 账号启用了两步验证时，密码正确只会返回 mfaRequired + mfaToken（5 分钟有效），
+   * 此时尚未写入登录态，需要登录页继续调用 loginTotp 完成第二步。
+   */
   async function login(loginForm) {
     try {
       const res = await adminLogin({
@@ -42,17 +58,26 @@ export const useAuthStore = defineStore('auth', () => {
         password: loginForm.password
       })
 
-      const { token: realToken, userInfo: realUser } = res.data
-      token.value = realToken
-      userInfo.value = realUser
-      localStorage.setItem('admin_token', realToken)
-      localStorage.setItem('admin_user', JSON.stringify(realUser))
-      // 刚登录，视为已校验，避免紧接着的导航再打一次 /auth/userinfo
-      lastVerifiedAt = Date.now()
+      if (res.data && res.data.mfaRequired) {
+        return { code: 200, mfaRequired: true, mfaToken: res.data.mfaToken, message: '请输入两步验证码' }
+      }
 
-      return { code: 200, message: '登录成功', data: realUser }
+      applySession(res.data)
+      return { code: 200, message: '登录成功', data: userInfo.value }
     } catch (error) {
       const msg = error.response?.data?.message || error.message || '登录失败'
+      return { code: 401, message: msg, data: null }
+    }
+  }
+
+  /** 两步验证第二步：中间令牌 + 6 位验证码 → 正式登录态 */
+  async function loginTotp(mfaToken, code) {
+    try {
+      const res = await loginTotpApi({ mfaToken, code })
+      applySession(res.data)
+      return { code: 200, message: '登录成功', data: userInfo.value }
+    } catch (error) {
+      const msg = error.response?.data?.message || error.message || '验证失败'
       return { code: 401, message: msg, data: null }
     }
   }
@@ -118,6 +143,7 @@ export const useAuthStore = defineStore('auth', () => {
     verifySession,
     isCollectionMember,
     login,
+    loginTotp,
     logout,
     setUserInfo
   }
