@@ -57,15 +57,6 @@
             <span v-show="!isCollapsed" class="nav-text">用户管理</span>
           </router-link>
         </div>
-
-        <!-- 账号安全：所有已登录账号都可管理自己的两步验证 -->
-        <div class="nav-group">
-          <div class="nav-group-title">账号</div>
-          <router-link to="/admin/security" class="nav-item" active-class="active">
-            <EmojiIcon name="locked" class="nav-icon" :size="20" />
-            <span v-show="!isCollapsed" class="nav-text">账号安全</span>
-          </router-link>
-        </div>
       </nav>
 
       <div class="sidebar-footer">
@@ -135,8 +126,7 @@ const currentTitle = computed(() => {
     '/admin/tags': '标签管理',
     '/admin/collections': '合集管理',
     '/admin/share': '分享管理',
-    '/admin/users': '用户管理',
-    '/admin/security': '账号安全'
+    '/admin/users': '用户管理'
   }
   return titleMap[route.path] || '管理后台'
 })

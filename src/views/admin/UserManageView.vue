@@ -24,7 +24,6 @@
             <span class="status-badge" :class="row.enabled === false ? 'status-off' : 'status-on'">
               {{ row.enabled === false ? '已停用' : '正常' }}
             </span>
-            <span v-if="row.totpEnabled" class="cap-badge cap-upload totp-badge" title="已启用两步验证">2FA</span>
           </template>
         </el-table-column>
         <el-table-column label="能力" min-width="230" align="center">
@@ -52,7 +51,6 @@
                 :disabled="row.id === authStore.userInfo.id"
                 @click="toggleStatus(row)"
               >{{ row.enabled === false ? '启用' : '停用' }}</button>
-              <button v-if="row.totpEnabled" class="btn-sm btn-secondary" @click="resetTotp(row)">重置2FA</button>
               <button v-if="row.role !== 'admin'" class="btn-sm btn-danger" @click="confirmDelete(row)">删除</button>
             </div>
           </template>
@@ -70,7 +68,6 @@
             <span class="status-badge" :class="u.enabled === false ? 'status-off' : 'status-on'">
               {{ u.enabled === false ? '已停用' : '正常' }}
             </span>
-            <span v-if="u.totpEnabled" class="cap-badge cap-upload totp-badge">2FA</span>
           </div>
           <div class="user-card-meta">
             <span>{{ u.nickname || '未设置昵称' }}</span>
@@ -91,7 +88,6 @@
             <button class="btn-sm btn-secondary" :disabled="u.id === authStore.userInfo.id" @click="toggleStatus(u)">
               {{ u.enabled === false ? '启用' : '停用' }}
             </button>
-            <button v-if="u.totpEnabled" class="btn-sm btn-secondary" @click="resetTotp(u)">重置2FA</button>
             <button v-if="u.role !== 'admin'" class="btn-sm btn-danger" @click="confirmDelete(u)">删除</button>
           </div>
         </div>
@@ -281,7 +277,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
-import { getUsersApi, createUserApi, updateUserApi, deleteUserApi, setUserStatusApi, resetUserTotpApi, getUserPermissionsApi, addUserPermissionApi, removeUserPermissionApi, getAuditLogsApi, getUserPreviewApi } from '../../api/user'
+import { getUsersApi, createUserApi, updateUserApi, deleteUserApi, setUserStatusApi, getUserPermissionsApi, addUserPermissionApi, removeUserPermissionApi, getAuditLogsApi, getUserPreviewApi } from '../../api/user'
 import { getAllPhotoListApi } from '../../api/photo'
 import { getCategoryListApi } from '../../api/category'
 import { getAdminTagListApi } from '../../api/admin-tag'
@@ -332,8 +328,6 @@ const ACTION_LABELS = {
   USER_CREATE: '创建账号',
   USER_UPDATE: '修改账号',
   USER_DELETE: '删除账号',
-  TOTP_ENABLE: '启用两步验证',
-  TOTP_DISABLE: '关闭两步验证',
   LOGIN_SUCCESS: '登录成功',
   LOGIN_FAIL: '登录失败'
 }
@@ -380,31 +374,6 @@ async function toggleStatus(row) {
     }
   } catch (e) {
     ElMessage.error(e.response?.data?.message || e.message || `${action}失败`)
-  }
-}
-
-/** 管理员重置某账号的两步验证 */
-async function resetTotp(row) {
-  try {
-    await ElMessageBox.confirm(
-      `确定重置 ${row.username} 的两步验证吗？将清除其验证器绑定，并吊销其已登录的会话；对方需重新设置两步验证。`,
-      '重置两步验证',
-      { confirmButtonText: '重置', cancelButtonText: '取消', type: 'warning' }
-    )
-  } catch {
-    return
-  }
-  try {
-    const res = await resetUserTotpApi(row.id)
-    if (res.code === 200) {
-      ElMessage.success('已重置两步验证')
-      await loadUsers()
-      await loadAuditLogs()
-    } else {
-      ElMessage.error(res.message || '重置失败')
-    }
-  } catch (e) {
-    ElMessage.error(e.response?.data?.message || e.message || '重置失败')
   }
 }
 
@@ -904,10 +873,6 @@ onMounted(() => {
 .status-off {
   color: #c62828;
   background: rgba(198, 40, 40, 0.12);
-}
-
-.totp-badge {
-  margin-left: 4px;
 }
 
 @media (max-width: 768px) {

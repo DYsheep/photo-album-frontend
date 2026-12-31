@@ -25,11 +25,6 @@ export function setUserStatusApi(id, enabled) {
   return request.put(`/admin/users/${id}/status`, { enabled })
 }
 
-/** 管理员重置某账号的两步验证（用户换手机/丢失验证器时使用） */
-export function resetUserTotpApi(id) {
-  return request.post(`/admin/users/${id}/reset-totp`)
-}
-
 /** 获取用户权限 */
 export function getUserPermissionsApi(userId) {
   return request.get(`/admin/users/${userId}/permissions`)
